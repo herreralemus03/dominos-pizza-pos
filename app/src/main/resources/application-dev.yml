@@ -1,0 +1,28 @@
+server:
+  port: 8080
+
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/dominos_pos_dev
+    username: postgres
+    password: root
+    hikari:
+      pool-name: DevHikariPool
+      minimum-idle: 2
+      maximum-pool-size: 10
+
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: true
+
+# JWT for development
+jwt:
+  secret: dev-secret-key-for-dominos-pizza-pos-application-development-only
+
+logging:
+  level:
+    root: DEBUG
+    com.dominos: DEBUG
+    org.hibernate.SQL: DEBUG
+    org.hibernate.type.descriptor.sql.BasicBinder: TRACE

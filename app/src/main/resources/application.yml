@@ -1,0 +1,61 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: dominos-pizza-pos
+
+  # SQLite DataSource Configuration
+  datasource:
+    url: jdbc:sqlite:./data/dominos_pos.db
+    driver-class-name: org.sqlite.JDBC
+
+  # JPA Configuration
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: true
+    open-in-view: false
+    properties:
+      hibernate:
+        dialect: org.hibernate.community.dialect.SQLiteDialect
+        format_sql: true
+
+# Jackson Configuration
+jackson:
+  serialization:
+    write-dates-as-timestamps: false
+  default-property-inclusion: non_null
+  date-format: yyyy-MM-dd HH:mm:ss
+  time-zone: America/El_Salvador
+
+# JWT Configuration
+jwt:
+  secret: ${JWT_SECRET:dominos-pizza-pos-secret-key-must-be-at-least-256-bits-long-for-security}
+  expiration: 86400000       # 24 hours in milliseconds
+  refresh-expiration: 604800000  # 7 days in milliseconds
+
+# Actuator Configuration
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+      base-path: /actuator
+  endpoint:
+    health:
+      show-details: when-authorized
+
+# Logging Configuration
+logging:
+  level:
+    root: INFO
+    com.dominos: DEBUG
+    com.dominos.products: DEBUG
+    com.dominos.auth: DEBUG
+    org.springframework.security: INFO
+    org.hibernate.SQL: DEBUG
+    org.hibernate.type.descriptor.sql.BasicBinder: TRACE
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{36} - %msg%n"
+    file: "%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{36} - %msg%n"
