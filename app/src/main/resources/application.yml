@@ -46,6 +46,21 @@ management:
     health:
       show-details: when-authorized
 
+# Ticket Configuration
+ticket:
+  pdf:
+    output-path: ${TICKET_PDF_PATH:./data/tickets/pdf}
+    template-path: classpath:templates/ticket_template.jrxml
+  txt:
+    output-path: ${TICKET_TXT_PATH:./data/tickets/txt}
+  company:
+    name: "DOMINO'S PIZZA"
+    address: "Col. Escalon, San Salvador"
+    phone: "(503) 2555-1234"
+    nit: "0614-123456-001-9"
+    nrc: "123456-7"
+    slogan: "Mejor Ingredientes. Mejor Pizza."
+
 # Logging Configuration
 logging:
   level:
@@ -53,6 +68,9 @@ logging:
     com.dominos: DEBUG
     com.dominos.products: DEBUG
     com.dominos.auth: DEBUG
+    com.dominos.orders: DEBUG
+    com.dominos.orders.services.TicketGeneratorService: DEBUG
+    net.sf.jasperreports: WARN
     org.springframework.security: INFO
     org.hibernate.SQL: DEBUG
     org.hibernate.type.descriptor.sql.BasicBinder: TRACE

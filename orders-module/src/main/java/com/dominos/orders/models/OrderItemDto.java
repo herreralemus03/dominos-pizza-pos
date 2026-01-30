@@ -3,6 +3,8 @@ package com.dominos.orders.models;
 import lombok.*;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
 
 @Data
 @NoArgsConstructor
@@ -25,4 +27,7 @@ public class OrderItemDto {
     private Long promotionId;
     private String promotionApplied;
     private String status;
+
+    @Builder.Default
+    private List<OrderItemOptionDto> options = new ArrayList<>();
 }

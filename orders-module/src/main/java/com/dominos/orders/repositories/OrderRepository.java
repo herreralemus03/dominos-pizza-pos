@@ -65,4 +65,21 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 
     @Query("SELECT COALESCE(SUM(o.taxAmount), 0) FROM Order o WHERE o.cashSession.id = :cashSessionId AND o.paymentStatus = 'PAID'")
     BigDecimal getTotalTaxesByCashSessionId(@Param("cashSessionId") Long cashSessionId);
+
+    /**
+     * Find order with items eagerly loaded
+     */
+    @Query("SELECT DISTINCT o FROM Order o " +
+           "LEFT JOIN FETCH o.items " +
+           "LEFT JOIN FETCH o.delivery " +
+           "WHERE o.id = :orderId")
+    Optional<Order> findByIdWithItems(@Param("orderId") Long orderId);
+
+    /**
+     * Find order with payments eagerly loaded
+     */
+    @Query("SELECT DISTINCT o FROM Order o " +
+           "LEFT JOIN FETCH o.payments " +
+           "WHERE o.id = :orderId")
+    Optional<Order> findByIdWithPayments(@Param("orderId") Long orderId);
 }

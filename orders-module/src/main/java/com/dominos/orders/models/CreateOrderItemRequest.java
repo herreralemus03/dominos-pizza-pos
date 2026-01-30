@@ -3,6 +3,8 @@ package com.dominos.orders.models;
 import lombok.*;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
 
 @Data
 @NoArgsConstructor
@@ -14,4 +16,7 @@ public class CreateOrderItemRequest {
     private String sellingProductName;
     private Integer quantity;
     private BigDecimal unitPrice;
+
+    @Builder.Default
+    private List<CreateOrderItemOptionRequest> options = new ArrayList<>();
 }

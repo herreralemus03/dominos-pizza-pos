@@ -7,9 +7,12 @@ import com.dominos.orders.models.*;
 import com.dominos.orders.repositories.*;
 import com.dominos.products.entities.Promotion;
 import com.dominos.products.entities.SellingProduct;
+import com.dominos.products.entities.SellingProductOption;
 import com.dominos.products.repositories.PromotionRepository;
+import com.dominos.products.repositories.SellingProductOptionRepository;
 import com.dominos.products.repositories.SellingProductRepository;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,15 +25,18 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 @Service
+@Slf4j
 @RequiredArgsConstructor
 public class OrderOrchestrationService {
 
     private final OrderRepository orderRepository;
     private final CashSessionRepository cashSessionRepository;
     private final SellingProductRepository productRepository;
+    private final SellingProductOptionRepository productOptionRepository;
     private final PromotionRepository promotionRepository;
     private final PaymentMethodRepository paymentMethodRepository;
     private final TicketPrinterService ticketPrinterService;
+    private final TicketGeneratorService ticketGeneratorService;
     private static final BigDecimal TAX_RATE = new BigDecimal("0.13"); // 13% impuesto
 
     @Transactional
@@ -78,15 +84,55 @@ public class OrderOrchestrationService {
 
             // Usar el precio del request si viene (puede incluir opciones), sino usar el
             // precio del producto
-            BigDecimal unitPrice = itemReq.getUnitPrice() != null ? itemReq.getUnitPrice() : product.getSellingPrice();
-            BigDecimal itemTotal = unitPrice.multiply(new BigDecimal(itemReq.getQuantity()));
+            BigDecimal baseUnitPrice = itemReq.getUnitPrice() != null ? itemReq.getUnitPrice() : product.getSellingPrice();
+
+            // Calcular el precio de las opciones/extras consultando el catálogo
+            BigDecimal optionsTotal = BigDecimal.ZERO;
+            List<OrderItemOption> itemOptions = new ArrayList<>();
+
+            if (itemReq.getOptions() != null && !itemReq.getOptions().isEmpty()) {
+                for (CreateOrderItemOptionRequest optionReq : itemReq.getOptions()) {
+                    // Buscar la opción en el catálogo
+                    SellingProductOption catalogOption = productOptionRepository.findById(optionReq.getSellingProductOptionId())
+                            .orElseThrow(() -> new RuntimeException("Option not found: " + optionReq.getSellingProductOptionId()));
+
+                    // Validar que la opción esté activa
+                    if (!Boolean.TRUE.equals(catalogOption.getActive())) {
+                        throw new RuntimeException("Option is not active: " + catalogOption.getOptionName());
+                    }
+
+                    int optQty = optionReq.getQuantity() != null ? optionReq.getQuantity() : 1;
+                    BigDecimal optUnitPrice = catalogOption.getAdditionalPrice() != null
+                            ? catalogOption.getAdditionalPrice()
+                            : BigDecimal.ZERO;
+                    BigDecimal optSubtotal = optUnitPrice.multiply(new BigDecimal(optQty));
+
+                    OrderItemOption option = OrderItemOption.builder()
+                            .sellingProductOptionId(catalogOption.getId())
+                            .optionGroup(catalogOption.getOptionGroup())
+                            .optionName(catalogOption.getOptionName())
+                            .quantity(optQty)
+                            .unitPrice(optUnitPrice)
+                            .subtotal(optSubtotal)
+                            .build();
+
+                    itemOptions.add(option);
+                    // Multiplicar por la cantidad del item principal
+                    optionsTotal = optionsTotal.add(optSubtotal.multiply(new BigDecimal(itemReq.getQuantity())));
+                }
+            }
+
+            // El precio unitario incluye solo el producto base
+            BigDecimal itemSubtotal = baseUnitPrice.multiply(new BigDecimal(itemReq.getQuantity()));
+            // El total del item incluye producto + opciones
+            BigDecimal itemTotal = itemSubtotal.add(optionsTotal);
 
             OrderItem orderItem = OrderItem.builder()
                     .sellingProductId(product.getId())
                     .sellingProductName(productName)
                     .quantity(itemReq.getQuantity())
-                    .unitPrice(unitPrice)
-                    .subtotal(itemTotal)
+                    .unitPrice(baseUnitPrice)
+                    .subtotal(itemSubtotal)
                     .status("PENDING")
                     .discountAmount(BigDecimal.ZERO)
                     .taxAmount(product.getTaxRate())
@@ -94,6 +140,12 @@ public class OrderOrchestrationService {
                     .createdAt(LocalDateTime.now())
                     .updatedAt(LocalDateTime.now())
                     .build();
+
+            // Asignar las opciones al item
+            for (OrderItemOption option : itemOptions) {
+                option.setOrderItem(orderItem);
+            }
+            orderItem.setOptions(itemOptions);
 
             orderItems.add(orderItem);
             subtotal = subtotal.add(itemTotal);
@@ -238,13 +290,34 @@ public class OrderOrchestrationService {
 
         order = orderRepository.save(order);
 
-        // Imprimir ticket después de pago exitoso
+        // Generar ticket completo (PDF + TXT + impresión térmica) después de pago exitoso
         try {
-            TicketDTO ticket = buildTicketFromOrder(order);
-            ticketPrinterService.imprimirTicket(ticket);
+            log.info("Generating ticket for order: {}", order.getOrderNumber());
+
+            // Usar TicketGeneratorService para generar PDF, TXT e imprimir
+            var ticketResult = ticketGeneratorService.generateTicket(order, true);
+
+            // Log del resultado
+            if (ticketResult.isPdfGenerated()) {
+                log.info("PDF generated successfully for order {}: {}", order.getOrderNumber(), ticketResult.getPdfPath());
+            } else {
+                log.warn("PDF generation failed for order {}: {}", order.getOrderNumber(), ticketResult.getPdfError());
+            }
+
+            if (ticketResult.isTxtGenerated()) {
+                log.info("TXT generated successfully for order {}: {}", order.getOrderNumber(), ticketResult.getTxtPath());
+            } else {
+                log.warn("TXT generation failed for order {}: {}", order.getOrderNumber(), ticketResult.getTxtError());
+            }
+
+            if (ticketResult.isPrintedToThermal()) {
+                log.info("Ticket printed to thermal printer for order: {}", order.getOrderNumber());
+            } else {
+                log.warn("Thermal printing failed for order {}: {}", order.getOrderNumber(), ticketResult.getPrintError());
+            }
         } catch (Exception e) {
-            // Log error but don't fail the payment
-            throw new RuntimeException("Payment successful but ticket printing failed: " + e.getMessage(), e);
+            // Log error but don't fail the payment - the payment was successful
+            log.error("Ticket generation failed for order {}: {}", order.getOrderNumber(), e.getMessage(), e);
         }
 
         return mapToDto(order);
@@ -387,6 +460,21 @@ public class OrderOrchestrationService {
     }
 
     private OrderItemDto mapItemToDto(OrderItem item) {
+        List<OrderItemOptionDto> optionDtos = new ArrayList<>();
+        if (item.getOptions() != null) {
+            for (OrderItemOption option : item.getOptions()) {
+                optionDtos.add(OrderItemOptionDto.builder()
+                        .id(option.getId())
+                        .sellingProductOptionId(option.getSellingProductOptionId())
+                        .optionGroup(option.getOptionGroup())
+                        .optionName(option.getOptionName())
+                        .quantity(option.getQuantity())
+                        .unitPrice(option.getUnitPrice())
+                        .subtotal(option.getSubtotal())
+                        .build());
+            }
+        }
+
         return OrderItemDto.builder()
                 .id(item.getId())
                 .sellingProductId(item.getSellingProductId())
@@ -397,6 +485,7 @@ public class OrderOrchestrationService {
                 .discountAmount(item.getDiscountAmount())
                 .taxAmount(item.getTaxAmount())
                 .totalAmount(item.getTotalAmount())
+                .options(optionDtos)
                 .build();
     }
 
